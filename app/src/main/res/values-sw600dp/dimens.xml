@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="main_padding">22dp</dimen>
+    <dimen name="gap">12dp</dimen>
+    <dimen name="title_text">26sp</dimen>
+    <dimen name="sub_text">15sp</dimen>
+
+    <dimen name="tab_height">48dp</dimen>
+    <dimen name="tab_padding">24dp</dimen>
+    <dimen name="tab_text">17sp</dimen>
+    <dimen name="tab_gap">10dp</dimen>
+
+    <dimen name="btn_height">48dp</dimen>
+    <dimen name="btn_pad">20dp</dimen>
+    <dimen name="btn_text">17sp</dimen>
+
+    <dimen name="item_pad">18dp</dimen>
+    <dimen name="item_gap">8dp</dimen>
+    <dimen name="badge_size">54dp</dimen>
+    <dimen name="badge_text">15sp</dimen>
+    <dimen name="item_title">21sp</dimen>
+
+    <dimen name="player_pad">28dp</dimen>
+    <dimen name="audio_bottom_pad">170dp</dimen>
+    <dimen name="cover_size">260dp</dimen>
+    <dimen name="song_title">30sp</dimen>
+    <dimen name="ctrl_text">17sp</dimen>
+    <dimen name="ctrl_btn">58dp</dimen>
+    <dimen name="ctrl_icon">32dp</dimen>
+    <dimen name="seek_height">40dp</dimen>
+</resources>

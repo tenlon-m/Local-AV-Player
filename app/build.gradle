@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.local.avplayer'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.local.avplayer"
+        minSdk 23
+        targetSdk 34
+        versionCode 7
+        versionName "1.6"
+        // 仅保留中文资源，减小体积
+        resourceConfigurations += ['zh']
+    }
+
+    // 签名密钥不进仓库（见 .gitignore）。本地有 keystore/avplayer.keystore 时自动启用，
+    // 没有时 release 产物为未签名包，不影响 assembleDebug / 代码阅读。
+    def ksFile = file('../keystore/avplayer.keystore')
+    def hasKs = ksFile.exists()
+
+    signingConfigs {
+        selfsign {
+            if (hasKs) {
+                storeFile ksFile
+                storePassword 'tvplayer'
+                keyAlias 'tvplayer'
+                keyPassword 'tvplayer'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasKs) signingConfig signingConfigs.selfsign
+            minifyEnabled false
+        }
+        release {
+            if (hasKs) signingConfig signingConfigs.selfsign
+            minifyEnabled false
+            shrinkResources false
+            zipAlignEnabled true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        encoding "UTF-8"
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // 纯 framework 实现，不引入任何第三方库，保证 APK 体积与启动速度
+}

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">本地播放器</string>
+    <string name="app_name_full">本地音视频播放器</string>
+
+    <string name="scan">扫描</string>
+    <string name="scanning">扫描中</string>
+    <string name="scan_now">立即扫描</string>
+    <string name="sort_name">排序·名称</string>
+    <string name="sort_time">排序·时间</string>
+    <string name="sort_size">排序·大小</string>
+    <string name="ready">准备就绪</string>
+    <string name="no_permission">未获得存储权限，请授予后重新扫描</string>
+    <string name="grant">授予权限</string>
+    <string name="empty_title">还没有扫描到媒体文件</string>
+    <string name="empty_sub">请点击扫描，或检查存储中是否有音乐、视频文件</string>
+    <string name="hint_remote">遥控：上下选 · OK 播放 · 数字键 1-5 切分类 · 菜单键重扫</string>
+    <string name="hint_touch">触摸：点按播放 · 长按收藏或看信息</string>
+
+    <string name="tab_all">全部</string>
+    <string name="tab_video">视频</string>
+    <string name="tab_audio">音频</string>
+    <string name="tab_folder">文件夹</string>
+    <string name="tab_favorite">收藏</string>
+
+    <string name="badge_video">视频</string>
+    <string name="badge_audio">音频</string>
+    <string name="badge_folder">目录</string>
+    <string name="badge_back">返回</string>
+
+    <string name="loading">正在加载…</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="loop_all">列表循环</string>
+    <string name="loop_order">顺序播放</string>
+    <string name="loop_single">单曲循环</string>
+    <string name="loop_random">随机播放</string>
+    <string name="ratio_fit">适应</string>
+    <string name="ratio_crop">裁剪</string>
+    <string name="ratio_stretch">拉伸</string>
+    <string name="orient_land">横屏</string>
+    <string name="orient_port">竖屏</string>
+    <string name="fav_add">已收藏</string>
+    <string name="fav_remove">已取消收藏</string>
+    <string name="reload">重新加载</string>
+
+    <string name="menu_speed">播放速度</string>
+    <string name="menu_loop">循环方式</string>
+    <string name="menu_ratio">画面比例</string>
+    <string name="menu_orient">屏幕方向</string>
+    <string name="menu_fav_add">收藏当前</string>
+    <string name="menu_fav_del">取消收藏</string>
+    <string name="menu_reload">重新加载</string>
+    <string name="menu_info">文件信息</string>
+    <string name="menu_options">播放选项</string>
+    <string name="cancel">取消</string>
+    <string name="file_info">文件信息</string>
+    <string name="play_error">无法播放该文件，已尝试下一首</string>
+    <string name="play_error_single">该文件格式或编码不受系统支持</string>
+    <string name="folder_empty">该文件夹内没有音视频文件</string>
+    <string name="exit_hint">再按一次返回键退出</string>
+    <string name="speed_text">%1$sx</string>
+
+    <string name="btn_lyric">歌词</string>
+    <string name="btn_spectrum">频谱</string>
+    <string name="lyric_none">暂无歌词</string>
+    <string name="lyric_tap_back">点击右侧切回频谱</string>
+    <string name="lyric_tip">点击右侧：歌词 / 频谱切换；歌词模式下点行可跳转</string>
+
+    <!-- 默认播放器 -->
+    <string name="default_player">默认播放器</string>
+    <string name="resume_play">继续播放</string>
+    <string name="about">关于</string>
+    <string name="default_title">设为默认音视频播放器</string>
+    <string name="default_desc">设置后，从文件管理器、微信、浏览器点击音频或视频，会直接用本播放器打开，不再询问。</string>
+    <string name="default_step1">方法一（推荐）：点下方按钮进入系统“默认应用”设置，在“音乐”“视频”里选择“本地播放器”。</string>
+    <string name="default_step2">方法二：在文件管理器中长按任一音频或视频，选择“打开方式”，勾选“始终”并选“本地播放器”。</string>
+    <string name="default_step3">方法三：部分车机/电视在“设置 → 应用 → 默认应用 → 音频/视频”中修改。</string>
+    <string name="default_open">去设置</string>
+    <string name="default_ok">知道了</string>
+    <string name="default_none">当前系统未提供默认应用设置入口，请按方法二操作。</string>
+</resources>

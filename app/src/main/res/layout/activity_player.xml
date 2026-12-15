@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <FrameLayout
+        android:id="@+id/video_box"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <SurfaceView
+            android:id="@+id/surface"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/audio_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_audio"
+        android:orientation="vertical"
+        android:padding="@dimen/player_pad"
+        android:paddingBottom="@dimen/audio_bottom_pad"
+        android:visibility="gone">
+
+        <!-- 上方：唱片封面在左、歌曲信息在右 -->
+        <LinearLayout
+            android:id="@+id/audio_top"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.local.avplayer.CoverView
+                android:id="@+id/cover"
+                android:layout_width="@dimen/cover_size"
+                android:layout_height="@dimen/cover_size" />
+
+            <LinearLayout
+                android:id="@+id/audio_info"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="16dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_song"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="marquee"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:singleLine="true"
+                    android:textColor="#F2F7FF"
+                    android:textSize="@dimen/song_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="#8FA6C6"
+                    android:textSize="@dimen/sub_text" />
+
+                <TextView
+                    android:id="@+id/tv_meta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:ellipsize="middle"
+                    android:singleLine="true"
+                    android:textColor="#5F7595"
+                    android:textSize="@dimen/sub_text" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 中间：频谱 / 歌词。竖屏占满整行宽度，横屏改为右侧一列 -->
+        <FrameLayout
+            android:id="@+id/audio_mid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1">
+
+            <com.local.avplayer.SpectrumView
+                android:id="@+id/spectrum"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <com.local.avplayer.LyricView
+                android:id="@+id/lyric"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- 手势层压在画面/音频页之上、控制栏之下：点画面能唤出控制栏，控制栏按钮优先级更高 -->
+    <com.local.avplayer.GestureLayer
+        android:id="@+id/gesture"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/tv_toast"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="90dp"
+        android:background="@drawable/bg_toast"
+        android:paddingLeft="22dp"
+        android:paddingTop="10dp"
+        android:paddingRight="22dp"
+        android:paddingBottom="10dp"
+        android:textColor="#FFFFFF"
+        android:textSize="@dimen/item_title"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tv_loading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_toast"
+        android:paddingLeft="24dp"
+        android:paddingTop="12dp"
+        android:paddingRight="24dp"
+        android:paddingBottom="12dp"
+        android:text="@string/loading"
+        android:textColor="#DDE7F7"
+        android:textSize="@dimen/item_title"
+        android:visibility="gone" />
+
+    <ImageButton
+        android:elevation="10dp"
+        android:id="@+id/btn_back"
+        android:layout_width="@dimen/ctrl_btn"
+        android:layout_height="@dimen/ctrl_btn"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:background="@drawable/bg_ctrl_btn"
+        android:clickable="true"
+        android:contentDescription="@string/cancel"
+        android:focusable="false"
+        android:padding="12dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_back" />
+
+    <LinearLayout
+        android:elevation="10dp"
+        android:id="@+id/top_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btn_fav"
+            style="@style/CtrlIconButton"
+            android:contentDescription="@string/menu_fav_add"
+            android:src="@drawable/ic_star" />
+
+        <TextView
+            android:id="@+id/btn_ratio"
+            style="@style/CtrlButton"
+            android:text="@string/ratio_fit"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btn_lyric"
+            style="@style/CtrlButton"
+            android:text="@string/btn_lyric"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btn_orient"
+            style="@style/CtrlButton"
+            android:text="@string/orient_land" />
+
+        <TextView
+            android:id="@+id/btn_more"
+            style="@style/CtrlButton"
+            android:text="菜单" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:elevation="10dp"
+        android:id="@+id/controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_controls"
+        android:orientation="vertical"
+        android:paddingLeft="@dimen/player_pad"
+        android:paddingTop="26dp"
+        android:paddingRight="@dimen/player_pad"
+        android:paddingBottom="@dimen/player_pad">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_now"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="middle"
+                android:singleLine="true"
+                android:textColor="#E6EEFB"
+                android:textSize="@dimen/ctrl_text" />
+
+            <TextView
+                android:id="@+id/btn_queue"
+                style="@style/CtrlButton"
+                android:layout_marginLeft="8dp"
+                android:text="列表" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ctrl_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/ctrl_seek_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_cur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="52dp"
+                android:text="00:00"
+                android:textColor="#B9C9E0"
+                android:textSize="@dimen/sub_text" />
+
+            <SeekBar
+                android:id="@+id/seek"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/seek_height"
+                android:layout_weight="1"
+                android:focusable="false"
+                android:maxHeight="4dp"
+                android:minHeight="4dp"
+                android:progressDrawable="@drawable/seek_progress"
+                android:splitTrack="false"
+                android:thumb="@drawable/seek_thumb"
+                android:thumbOffset="0dp" />
+
+            <TextView
+                android:id="@+id/tv_dur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="right"
+                android:minWidth="52dp"
+                android:text="--:--"
+                android:textColor="#B9C9E0"
+                android:textSize="@dimen/sub_text" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/ctrl_btn_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:focusable="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/btn_row"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_prev"
+                    style="@style/CtrlIconButton"
+                    android:contentDescription="@string/play"
+                    android:src="@drawable/ic_prev" />
+
+                <TextView
+                    android:id="@+id/btn_rew"
+                    style="@style/CtrlButton"
+                    android:text="-10s" />
+
+                <ImageButton
+                    android:id="@+id/btn_play"
+                    style="@style/CtrlIconButton"
+                    android:background="@drawable/bg_ctrl_play"
+                    android:contentDescription="@string/play"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_play" />
+
+                <TextView
+                    android:id="@+id/btn_fwd"
+                    style="@style/CtrlButton"
+                    android:text="+10s" />
+
+                <ImageButton
+                    android:id="@+id/btn_next"
+                    style="@style/CtrlIconButton"
+                    android:contentDescription="@string/play"
+                    android:src="@drawable/ic_next" />
+
+                <View
+                    android:layout_width="1dp"
+                    android:layout_height="24dp"
+                    android:layout_marginLeft="8dp"
+                    android:layout_marginRight="8dp"
+                    android:background="#33FFFFFF" />
+
+                <TextView
+                    android:id="@+id/btn_loop"
+                    style="@style/CtrlButton"
+                    android:text="@string/loop_all" />
+
+                <TextView
+                    android:id="@+id/btn_speed"
+                    style="@style/CtrlButton"
+                    android:text="1.0x" />
+            </LinearLayout>
+        </HorizontalScrollView>
+        </LinearLayout>
+    </LinearLayout>
+
+</FrameLayout>
