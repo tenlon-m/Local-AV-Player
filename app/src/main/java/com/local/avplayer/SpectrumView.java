@@ -36,6 +36,7 @@ public class SpectrumView extends View {
     private boolean playing = true;
     private boolean simulated = true;
     private volatile byte[] pendingFft;
+    private volatile float[] pendingBands;
     private final Random random = new Random();
 
     public SpectrumView(Context context) {
@@ -57,15 +58,24 @@ public class SpectrumView extends View {
         peakPaint.setColor(0xFFCFE6FF);
     }
 
-    /** 由音频 Visualizer 回调传入原始 FFT 数据 */
+    /** 由 Visualizer 回调传入原始 FFT 数据 */
     public void feedFft(byte[] fft) {
         if (fft == null || fft.length < 8) return;
         pendingFft = fft;
     }
 
+    /** 由本地解码分析（AudioFftAnalyzer）传入 64 段频带能量，0..1 */
+    public void feedBands(float[] b) {
+        if (b == null || b.length < 4) return;
+        pendingBands = b;
+    }
+
     public void setSimulated(boolean sim) {
         simulated = sim;
-        if (sim) pendingFft = null;
+        if (sim) {
+            pendingFft = null;
+            pendingBands = null;
+        }
     }
 
     public void setPlaying(boolean p) {
@@ -107,18 +117,41 @@ public class SpectrumView extends View {
     }
 
     private void updateTargets(long now) {
+        float[] bands = pendingBands;
+        if (bands != null) {
+            pendingBands = null;
+            applyBands(bands);
+            simulated = false;
+            return;
+        }
         byte[] fft = pendingFft;
-        if (!simulated && fft != null) {
+        if (fft != null) {
             pendingFft = null;
             computeFromFft(fft);
+            simulated = false;
             return;
         }
         if (simulated) {
             simulate(now);
             return;
         }
+        // 有真实数据源但没有新帧：平滑衰减，等下一帧
         for (int i = 0; i < bars; i++) {
-            target[i] *= 0.9f;
+            target[i] *= playing ? 0.86f : 0.6f;
+        }
+    }
+
+    /** 把 64 段频带映射到当前柱子数量（线性插值） */
+    private void applyBands(float[] b) {
+        int src = b.length;
+        for (int i = 0; i < bars; i++) {
+            float pos = i * (src - 1) / (float) Math.max(1, bars - 1);
+            int i0 = (int) Math.floor(pos);
+            int i1 = Math.min(src - 1, i0 + 1);
+            float f = pos - i0;
+            float v = b[i0] * (1 - f) + b[i1] * f;
+            if (!playing) v *= 0.2f;
+            target[i] = Math.max(0.02f, Math.min(1f, v));
         }
     }
 

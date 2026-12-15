@@ -98,6 +98,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
 
     private MediaPlayer player;
     private Visualizer visualizer;
+    private AudioFftAnalyzer fftAnalyzer;
+    private int fftFrames = 0;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private SurfaceView surfaceView;
     private FrameLayout videoBox;
     private LinearLayout audioPanel;
@@ -436,6 +439,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        handler.removeCallbacks(fftWatchdog);
         stopVisualizer();
         releasePlayer();
         super.onDestroy();
@@ -1283,10 +1287,28 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private void setupVisualizer() {
         stopVisualizer();
         if (isVideo || player == null) return;
+        fftFrames = 0;
+        // 第一优先：系统 Visualizer（最省电，音质零影响）
+        if (tryVisualizer(player.getAudioSessionId())) {
+            spectrum.setSimulated(false);
+        } else if (tryVisualizer(0)) {
+            // 部分车机/电视只支持全局输出混音的可视化
+            spectrum.setSimulated(false);
+        } else {
+            Log.w(TAG, "visualizer unavailable on this build");
+            spectrum.setSimulated(true);
+        }
+        // 1.6 秒后如果还没有任何 FFT 回调，说明这套系统没实现可视化，改用本地解码分析
+        handler.postDelayed(fftWatchdog, 1600);
+        handler.postDelayed(fftWatchdog, 3600);
+    }
+
+    private boolean tryVisualizer(int sessionId) {
         try {
-            visualizer = new Visualizer(player.getAudioSessionId());
+            visualizer = new Visualizer(sessionId);
             int[] range = Visualizer.getCaptureSizeRange();
             int size = Math.min(1024, range[1]);
+            if (size < range[0]) size = range[0];
             visualizer.setCaptureSize(size);
             visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
                 @Override
@@ -1296,16 +1318,100 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
                 @Override
                 public void onFftDataCapture(Visualizer v, byte[] data, int rate) {
                     if (data != null) {
-                        spectrum.feedFft(data.clone());
+                        fftFrames++;
+                        if (spectrum != null) spectrum.feedFft(data.clone());
                     }
                 }
             }, Visualizer.getMaxCaptureRate() / 2, false, true);
             visualizer.setEnabled(true);
-            spectrum.setSimulated(false);
+            return true;
         } catch (Throwable t) {
-            Log.w(TAG, "visualizer unavailable, fallback to simulated spectrum", t);
-            visualizer = null;
-            spectrum.setSimulated(true);
+            Log.w(TAG, "visualizer session " + sessionId + " failed", t);
+            if (visualizer != null) {
+                try {
+                    visualizer.release();
+                } catch (Throwable ignored) {
+                }
+                visualizer = null;
+            }
+            return false;
+        }
+    }
+
+    private final Runnable fftWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isVideo) return;
+            if (fftFrames > 0) {
+                // 系统可视化正常，不用本地解码
+                stopFftAnalyzer();
+                return;
+            }
+            startFftAnalyzer();
+        }
+    };
+
+    /** 本地解码 + FFT：系统没有 Visualizer 时的兜底，效果仍然跟随音乐 */
+    private void startFftAnalyzer() {
+        if (isVideo || player == null) return;
+        final String p = localFileForAnalyzer(currentPath);
+        if (p == null) return;
+        if (fftAnalyzer != null && fftAnalyzer.isRunning()) return;
+        fftAnalyzer = new AudioFftAnalyzer(new AudioFftAnalyzer.Callback() {
+            @Override
+            public long positionMs() {
+                try {
+                    return player == null ? 0 : player.getCurrentPosition();
+                } catch (Throwable t) {
+                    return 0;
+                }
+            }
+
+            @Override
+            public boolean isPlaying() {
+                try {
+                    return player != null && player.isPlaying();
+                } catch (Throwable t) {
+                    return false;
+                }
+            }
+
+            @Override
+            public void onBands(float[] bands) {
+                if (spectrum != null) spectrum.feedBands(bands);
+            }
+        });
+        fftAnalyzer.start(p);
+    }
+
+    /** 把 file:// 或 content:// 解析成本机文件路径，给频谱分析用；解析不到返回 null */
+    private String localFileForAnalyzer(String p) {
+        if (p == null || p.length() == 0) return null;
+        try {
+            if (p.startsWith("file://")) {
+                Uri u = Uri.parse(p);
+                p = u.getPath();
+            } else if (p.startsWith("content://")) {
+                android.database.Cursor c = getContentResolver().query(
+                        Uri.parse(p), new String[]{"_data"}, null, null, null);
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst()) p = c.getString(0);
+                    } finally {
+                        c.close();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (p == null || p.length() == 0) return null;
+        return new java.io.File(p).isFile() ? p : null;
+    }
+
+    private void stopFftAnalyzer() {
+        if (fftAnalyzer != null) {
+            fftAnalyzer.stop();
+            fftAnalyzer = null;
         }
     }
 
@@ -1321,6 +1427,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
             }
             visualizer = null;
         }
+        stopFftAnalyzer();
         if (spectrum != null) spectrum.setSimulated(true);
     }
 
