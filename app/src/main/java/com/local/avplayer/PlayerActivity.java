@@ -88,6 +88,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private static final int ACT_LIBRARY = 8;
     private static final int ACT_SYSTEM_PLAYER = 9;
     private static final int ACT_ABOUT = 10;
+    private static final int ACT_LYRIC_DOWNLOAD = 11;
 
     private static final float[] SPEEDS = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
     private static final String[] SPEED_LABELS = {"0.75x", "1.0x", "1.25x", "1.5x", "1.75x", "2.0x"};
@@ -1898,6 +1899,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         actions.add(ACT_INFO);
         labels.add("用系统播放器打开");
         actions.add(ACT_SYSTEM_PLAYER);
+        labels.add("下载缺失歌词（批量）");
+        actions.add(ACT_LYRIC_DOWNLOAD);
         labels.add("关于 / 检查更新（v" + versionName() + "）");
         actions.add(ACT_ABOUT);
 
@@ -1945,6 +1948,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
             case ACT_ABOUT:
                 showAboutDialog();
                 break;
+            case ACT_LYRIC_DOWNLOAD:
+                downloadMissingLyrics();
+                break;
             default:
                 break;
         }
@@ -1957,6 +1963,42 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     /** 关于：版本号、设备、数据源方式，并可直接检查在线更新 */
     private void showAboutDialog() {
         About.show(this, dataSourceKind);
+    }
+
+    /** 批量下载缺失歌词（只处理音频，找不到匹配就跳过） */
+    private void downloadMissingLyrics() {
+        java.util.List<MediaItem> list = new java.util.ArrayList<>();
+        MediaLibrary lib = MediaLibrary.get(this);
+        java.util.HashMap<String, MediaItem> known = new java.util.HashMap<>();
+        for (MediaItem m : lib.items()) {
+            if (m != null) known.put(m.path, m);
+        }
+        if (paths != null && paths.length > 0) {
+            for (String p : paths) {
+                if (p == null || p.length() == 0) continue;
+                MediaItem m = known.get(p);
+                if (m == null) {
+                    m = new MediaItem();
+                    m.path = p;
+                    m.name = FileUtils.fileName(p);
+                    m.video = FileUtils.isVideoPath(p);
+                }
+                if (p.equals(currentPath) && m.duration <= 0 && player != null) {
+                    try {
+                        m.duration = player.getDuration();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                list.add(m);
+            }
+        } else {
+            list.addAll(lib.items());
+        }
+        LyricDownloader.show(this, list, () -> {
+            if (!isVideo && currentPath != null && currentPath.length() > 0) {
+                loadSongInfo(currentPath);
+            }
+        });
     }
 
     private void showSpeedDialog() {

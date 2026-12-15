@@ -649,6 +649,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                 "重新扫描本地文件",
                 "切换排序（当前：" + MediaLibrary.sortLabel(lib.sortMode()) + "）",
                 "设为系统默认播放器（方法说明）",
+                "下载缺失歌词（批量）",
                 "关于 / 检查更新（v" + About.versionName(this) + "）"
         };
         new AlertDialog.Builder(this)
@@ -667,6 +668,9 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                             showDefaultPlayerHelp();
                             break;
                         case 3:
+                            LyricDownloader.show(this, lib.items(), null);
+                            break;
+                        case 4:
                             About.show(this, null);
                             break;
                         default:
