@@ -83,20 +83,22 @@ final class DeviceProfile {
         return remoteFirst(c) ? 12000L : 4500L;
     }
 
-    /** 一行描述：设备 · 分辨率 · 方向 · 操作方式 */
+    /** 一行描述：设备 · 方向 · 当前分辨率 · 操作方式 */
     static String describe(Context c) {
         String dir = "竖屏";
         int w = 0;
         int h = 0;
         try {
             Configuration cf = c.getResources().getConfiguration();
-            dir = cf.orientation == Configuration.ORIENTATION_LANDSCAPE ? "横屏" : "竖屏";
+            boolean land = cf.orientation == Configuration.ORIENTATION_LANDSCAPE;
+            dir = land ? "横屏" : "竖屏";
             WindowManager wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
             if (wm != null) {
                 DisplayMetrics dm = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
-                w = Math.max(dm.widthPixels, dm.heightPixels);
-                h = Math.min(dm.widthPixels, dm.heightPixels);
+                // 按当前方向输出：横屏 宽×高，竖屏 宽×高（取小值为宽）
+                w = land ? Math.max(dm.widthPixels, dm.heightPixels) : Math.min(dm.widthPixels, dm.heightPixels);
+                h = land ? Math.min(dm.widthPixels, dm.heightPixels) : Math.max(dm.widthPixels, dm.heightPixels);
             }
         } catch (Throwable ignored) {
         }
