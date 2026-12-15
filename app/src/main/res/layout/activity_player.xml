@@ -187,6 +187,11 @@
             android:text="@string/orient_land" />
 
         <TextView
+            android:id="@+id/btn_queue"
+            style="@style/CtrlButton"
+            android:text="列表" />
+
+        <TextView
             android:id="@+id/btn_more"
             style="@style/CtrlButton"
             android:text="菜单" />
@@ -201,32 +206,9 @@
         android:background="@drawable/bg_controls"
         android:orientation="vertical"
         android:paddingLeft="@dimen/player_pad"
-        android:paddingTop="26dp"
+        android:paddingTop="16dp"
         android:paddingRight="@dimen/player_pad"
         android:paddingBottom="@dimen/player_pad">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tv_now"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="middle"
-                android:singleLine="true"
-                android:textColor="#E6EEFB"
-                android:textSize="@dimen/ctrl_text" />
-
-            <TextView
-                android:id="@+id/btn_queue"
-                style="@style/CtrlButton"
-                android:layout_marginLeft="8dp"
-                android:text="列表" />
-        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/ctrl_bottom"

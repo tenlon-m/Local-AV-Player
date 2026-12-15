@@ -220,7 +220,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         seekBar = (SeekBar) findViewById(R.id.seek);
         tvCur = (TextView) findViewById(R.id.tv_cur);
         tvDur = (TextView) findViewById(R.id.tv_dur);
-        tvNow = (TextView) findViewById(R.id.tv_now);
+        tvNow = null; // 文件名行已移除：文件名在封面旁的歌曲信息里显示
         tvSong = (TextView) findViewById(R.id.tv_song);
         tvArtist = (TextView) findViewById(R.id.tv_artist);
         tvMeta = (TextView) findViewById(R.id.tv_meta);
@@ -486,7 +486,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         stopVisualizer();
         releasePlayer();
 
-        tvNow.setText(fromUri ? singleTitle : FileUtils.fileName(currentPath));
+        if (tvNow != null) tvNow.setText(fromUri ? singleTitle : FileUtils.fileName(currentPath));
         tvCur.setText("00:00");
         tvDur.setText("--:--");
         seekBar.setProgress(0);
