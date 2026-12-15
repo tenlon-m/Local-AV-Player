@@ -643,6 +643,40 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
 
     // ------------------------------------------------------------ 遥控按键
 
+    /** 遥控「菜单」键：电视/车机上没有触摸，所有功能都要能从这里到达 */
+    private void showMainMenu() {
+        final String[] items = new String[]{
+                "重新扫描本地文件",
+                "切换排序（当前：" + MediaLibrary.sortLabel(lib.sortMode()) + "）",
+                "设为系统默认播放器（方法说明）",
+                "关于 / 检查更新（v" + About.versionName(this) + "）"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("本地播放器")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            startScan();
+                            break;
+                        case 1:
+                            lib.setSortMode((lib.sortMode() + 1) % 3);
+                            applySortLabel();
+                            refresh();
+                            break;
+                        case 2:
+                            showDefaultPlayerHelp();
+                            break;
+                        case 3:
+                            About.show(this, null);
+                            break;
+                        default:
+                            break;
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         switch (keyCode) {
@@ -667,7 +701,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                 setMode(MODE_FAV);
                 return true;
             case KeyEvent.KEYCODE_MENU:
-                startScan();
+                showMainMenu();
                 return true;
             case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_SPACE:

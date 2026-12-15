@@ -14,7 +14,7 @@
     <string name="grant">授予权限</string>
     <string name="empty_title">还没有扫描到媒体文件</string>
     <string name="empty_sub">请点击扫描，或检查存储中是否有音乐、视频文件</string>
-    <string name="hint_remote">遥控：上下选 · OK 播放 · 数字键 1-5 切分类 · 菜单键重扫</string>
+    <string name="hint_remote">遥控：上下选 · OK 播放 · 数字键 1-5 切分类 · 菜单键更多功能</string>
     <string name="hint_touch">触摸：点按播放 · 长按收藏或看信息</string>
 
     <string name="tab_all">全部</string>
