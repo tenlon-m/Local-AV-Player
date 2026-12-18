@@ -27,6 +27,7 @@ public class MediaLibrary {
     private static final String TAG = "MediaLibrary";
     private static final String PREF = "avplayer_prefs";
     private static final String KEY_FAV = "favorites";
+    private static final String KEY_HIDDEN = "hidden_paths";
     private static final String KEY_SORT = "sort_mode";
     private static final String KEY_LAST_SCAN = "last_scan";
 
@@ -168,12 +169,20 @@ public class MediaLibrary {
         return added;
     }
 
+    /** 直接取消收藏（删除文件后清理用），没有收藏时什么也不做 */
+    public void removeFavorite(String path) {
+        if (path == null) return;
+        Set<String> set = favorites();
+        if (set.remove(path)) prefs.edit().putStringSet(KEY_FAV, set).apply();
+    }
+
     public List<MediaItem> favoritesItems() {
         Set<String> fav = favorites();
+        Set<String> hid = hidden();
         List<MediaItem> out = new ArrayList<>();
         HashSet<String> added = new HashSet<>();
         for (MediaItem m : items) {
-            if (fav.contains(m.path)) {
+            if (fav.contains(m.path) && !hid.contains(m.path)) {
                 out.add(m);
                 added.add(m.path);
             }
@@ -181,6 +190,7 @@ public class MediaLibrary {
         // 收藏但当前扫描不到的（例如 SD 卡未挂载）也列出来，避免"收藏消失"
         for (String p : fav) {
             if (added.contains(p)) continue;
+            if (hid.contains(p)) continue;
             if (!FileUtils.isAudioPath(p) && !FileUtils.isVideoPath(p)) continue;
             File f = new File(p);
             if (!f.exists()) continue;
@@ -228,8 +238,64 @@ public class MediaLibrary {
     }
 
     private void publish(ArrayList<MediaItem> list) {
-        ArrayList<MediaItem> copy = new ArrayList<>(list);
+        Set<String> hid = hidden();
+        ArrayList<MediaItem> copy = new ArrayList<>(list.size());
+        for (MediaItem m : list) {
+            if (m != null && !hid.contains(m.path)) copy.add(m);
+        }
         sortItems(copy, sortMode());
+        items = Collections.unmodifiableList(copy);
+    }
+
+    // ------------------------------------------------------------------ 隐藏（不删文件，只是不入库）
+
+    /** 被隐藏的文件路径集合（扫描时跳过，不再出现在曲库里） */
+    public Set<String> hidden() {
+        try {
+            Set<String> raw = prefs.getStringSet(KEY_HIDDEN, null);
+            return raw == null ? new HashSet<String>() : new HashSet<>(raw);
+        } catch (Throwable t) {
+            return new HashSet<>();
+        }
+    }
+
+    public int hiddenCount() {
+        return hidden().size();
+    }
+
+    public boolean isHidden(String path) {
+        return path != null && hidden().contains(path);
+    }
+
+    /** 把文件从曲库隐藏，文件本身不动 */
+    public void hide(String path) {
+        if (path == null || path.length() == 0) return;
+        Set<String> set = hidden();
+        set.add(path);
+        prefs.edit().putStringSet(KEY_HIDDEN, set).apply();
+        forget(path);
+    }
+
+    /** 取消隐藏，下次扫描/刷新时重新出现 */
+    public void unhide(String path) {
+        if (path == null) return;
+        Set<String> set = hidden();
+        if (set.remove(path)) {
+            prefs.edit().putStringSet(KEY_HIDDEN, set).apply();
+        }
+    }
+
+    public void unhideAll() {
+        prefs.edit().remove(KEY_HIDDEN).apply();
+    }
+
+    /** 立即从当前曲库列表里剔掉（不重新扫描） */
+    public void forget(String path) {
+        if (path == null) return;
+        ArrayList<MediaItem> copy = new ArrayList<>();
+        for (MediaItem m : items) {
+            if (m != null && !path.equals(m.path)) copy.add(m);
+        }
         items = Collections.unmodifiableList(copy);
     }
 

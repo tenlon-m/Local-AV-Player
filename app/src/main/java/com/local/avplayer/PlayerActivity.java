@@ -2168,8 +2168,56 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
                         prepare(which);
                     }
                 })
+                .setNeutralButton("从列表移除…", (d, w) -> showQueueRemove())
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+    }
+
+    /** 选择要剔除的条目：只从当前播放列表里删，不动文件 */
+    private void showQueueRemove() {
+        if (paths == null || paths.length == 0) {
+            showToast("当前没有播放列表");
+            return;
+        }
+        String[] labels = new String[paths.length];
+        for (int i = 0; i < paths.length; i++) {
+            String name = FileUtils.fileName(paths[i]);
+            labels[i] = (i + 1) + ". " + name + (i == index ? "（正在播放）" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("从播放列表移除 · 只删条目，不删文件")
+                .setItems(labels, (d, which) -> removeFromQueue(which))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void removeFromQueue(final int pos) {
+        if (paths == null || pos < 0 || pos >= paths.length) return;
+        String removed = FileUtils.fileName(paths[pos]);
+        if (paths.length == 1) {
+            showToast("列表里只剩这一项，移除后会退出播放");
+            paths = new String[0];
+            finish();
+            return;
+        }
+        String[] np = new String[paths.length - 1];
+        for (int i = 0, k = 0; i < paths.length; i++) {
+            if (i == pos) continue;
+            np[k++] = paths[i];
+        }
+        boolean wasCurrent = (pos == index);
+        paths = np;
+        if (pos < index) index--;
+        if (index >= paths.length) index = paths.length - 1;
+        if (index < 0) index = 0;
+        showToast("已移除：" + removed);
+        if (wasCurrent) {
+            // 正在播的那一项被删掉，接着播列表里顶上来的这一项
+            prepare(index);
+        } else {
+            saveResume();
+            showQueueDialog();
+        }
     }
 
     private void showInfoDialog() {

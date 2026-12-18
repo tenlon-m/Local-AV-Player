@@ -3,13 +3,16 @@ package com.local.avplayer;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.KeyEvent;
@@ -22,6 +25,7 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +47,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
     private static final int MODE_FOLDER_CONTENT = 5;
 
     private static final int REQ_PERMISSION = 1001;
+    private static final int REQ_DELETE = 1003;
     private static final String PREFS = "avplayer_prefs";
 
     private MediaLibrary lib;
@@ -65,6 +70,8 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
     private String currentFolder;
     private boolean scanning;
     private long lastProgressUi;
+    /** 正在等待系统确认删除的条目 */
+    private MediaItem pendingDelete;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -575,6 +582,8 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
         if (r == null || r.item == null) return false;
         final boolean fav = lib.isFavorite(r.item.path);
         String[] ops = {fav ? getString(R.string.menu_fav_del) : getString(R.string.menu_fav_add),
+                "从曲库隐藏（不删文件）",
+                "删除文件…",
                 getString(R.string.file_info)};
         new AlertDialog.Builder(this)
                 .setTitle(r.item.name)
@@ -585,12 +594,132 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                                 added ? R.string.fav_add : R.string.fav_remove,
                                 android.widget.Toast.LENGTH_SHORT).show();
                         refresh();
+                    } else if (which == 1) {
+                        lib.hide(r.item.path);
+                        android.widget.Toast.makeText(this, "已从曲库隐藏，文件仍在原处",
+                                android.widget.Toast.LENGTH_SHORT).show();
+                        refresh();
+                    } else if (which == 2) {
+                        confirmDelete(r.item);
                     } else {
                         showInfo(r.item);
                     }
                 })
                 .show();
         return true;
+    }
+
+    /** 删除前确认：这是真的删存储里的文件 */
+    private void confirmDelete(final MediaItem m) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除文件")
+                .setMessage("会把这个文件从存储中永久删除：\n\n" + m.name + "\n" + m.path
+                        + "\n\n同名的 .lrc 歌词文件会一起删掉。删除后不可恢复。\n"
+                        + "如果只是想让它不出现在曲库里，选「从曲库隐藏」更安全。")
+                .setPositiveButton("确认删除", (d, w) -> doDelete(m))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doDelete(final MediaItem m) {
+        // Android 11 及以上：走系统的「删除请求」，系统会弹一次确认框，
+        // 用户点「允许」就能删掉，不需要「所有文件访问」权限。
+        if (Build.VERSION.SDK_INT >= 30) {
+            Uri uri = MediaLibrary.findContentUri(this, m.path);
+            if (uri != null) {
+                startSystemDelete(uri, m);
+                return;
+            }
+            // 系统媒体库里还没登记（例如刚拷进来的文件）：先让它登记一遍再删
+            try {
+                MediaScannerConnection.scanFile(this, new String[]{m.path}, null,
+                        (path, u) -> runOnUiThread(() -> {
+                            if (u != null) startSystemDelete(u, m);
+                            else directDelete(m);
+                        }));
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        directDelete(m);
+    }
+
+    /** 交给系统弹确认框删除（Android 11+，不需要「所有文件访问」权限） */
+    private void startSystemDelete(Uri uri, final MediaItem m) {
+        if (isFinishing()) return;
+        try {
+            PendingIntent pi = MediaStore.createDeleteRequest(getContentResolver(),
+                    java.util.Collections.singletonList(uri));
+            pendingDelete = m;
+            startIntentSenderForResult(pi.getIntentSender(), REQ_DELETE, null, 0, 0, 0);
+        } catch (Throwable t) {
+            directDelete(m);
+        }
+    }
+
+    /** 直接删文件（Android 9 及以下，或已获得「所有文件访问」权限时可行） */
+    private void directDelete(final MediaItem m) {
+        boolean ok = false;
+        try {
+            ok = new File(m.path).delete();
+        } catch (Throwable ignored) {
+        }
+        if (!ok) {
+            new AlertDialog.Builder(this)
+                    .setTitle("删除失败")
+                    .setMessage("系统不允许本应用直接删除这个文件。\n\n"
+                            + "可以点「去开启」拿到「所有文件访问权限」后再删；"
+                            + "也可以改用「从曲库隐藏」，文件留着但不显示。")
+                    .setPositiveButton("去开启", (d, w) -> StoragePerm.requestWrite(this))
+                    .setNegativeButton("好", null)
+                    .show();
+            return;
+        }
+        afterDelete(m);
+    }
+
+    private void afterDelete(final MediaItem m) {
+        // 同名歌词一并清掉，免得留下一个孤立的 lrc
+        try {
+            String base = FileUtils.stripExt(m.path);
+            String[] exts = {".lrc", ".LRC", ".Lrc", ".txt", ".TXT"};
+            for (String e : exts) new File(base + e).delete();
+        } catch (Throwable ignored) {
+        }
+        File fb = Lyrics.fallbackFile(m.path);
+        if (fb != null) {
+            try {
+                fb.delete();
+            } catch (Throwable ignored) {
+            }
+        }
+        lib.removeFavorite(m.path);
+        lib.forget(m.path);
+        // 如果删掉的正是"继续播放"记录里的文件，清掉这条记录
+        try {
+            SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            if (m.path.equals(sp.getString(PlayerActivity.KEY_LAST_PATH, null))) {
+                sp.edit().remove(PlayerActivity.KEY_LAST_PATH).apply();
+            }
+        } catch (Throwable ignored) {
+        }
+        android.widget.Toast.makeText(this, "已删除", android.widget.Toast.LENGTH_SHORT).show();
+        refresh();
+        updateResumeBar();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_DELETE) return;
+        MediaItem m = pendingDelete;
+        pendingDelete = null;
+        if (m == null) return;
+        if (resultCode == RESULT_OK) {
+            afterDelete(m);
+        } else {
+            android.widget.Toast.makeText(this, "已取消删除", android.widget.Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showInfo(MediaItem m) {
@@ -659,6 +788,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                 "切换排序（当前：" + MediaLibrary.sortLabel(lib.sortMode()) + "）",
                 "设为系统默认播放器（方法说明）",
                 "下载缺失歌词（批量）",
+                "已隐藏的文件（" + lib.hiddenCount() + "）",
                 "歌词保存位置与写入权限",
                 "关于 / 检查更新（v" + About.versionName(this) + "）"
         };
@@ -681,14 +811,55 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                             LyricDownloader.show(this, lib.items(), null);
                             break;
                         case 4:
-                            showStorageHelp();
+                            showHiddenDialog();
                             break;
                         case 5:
+                            showStorageHelp();
+                            break;
+                        case 6:
                             About.show(this, null);
                             break;
                         default:
                             break;
                     }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /** 管理被隐藏的文件：可以逐个恢复，也可以一次全部恢复 */
+    private void showHiddenDialog() {
+        final java.util.List<String> list = new ArrayList<>(lib.hidden());
+        java.util.Collections.sort(list);
+        if (list.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("已隐藏的文件")
+                    .setMessage("没有隐藏的文件。\n\n在曲库里长按某个文件选「从曲库隐藏」，它就不会再出现在列表中，"
+                            + "但文件本身还在原处，随时可以在这里恢复。")
+                    .setPositiveButton("好", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            String p = list.get(i);
+            File f = new File(p);
+            labels[i] = FileUtils.fileName(p) + (f.exists() ? "" : "（文件已不存在）");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("已隐藏的文件 · 共 " + list.size() + " 个（点击恢复）")
+                .setItems(labels, (d, which) -> {
+                    lib.unhide(list.get(which));
+                    lib.forget(list.get(which));
+                    android.widget.Toast.makeText(this, "已恢复，重新扫描后出现",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    startScan();
+                })
+                .setPositiveButton("全部恢复", (d, w) -> {
+                    lib.unhideAll();
+                    android.widget.Toast.makeText(this, "已全部恢复，重新扫描后出现",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    startScan();
                 })
                 .setNegativeButton("关闭", null)
                 .show();

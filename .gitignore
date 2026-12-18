@@ -9,5 +9,6 @@ build/
 .cxx
 build-out/
 本地播放器-*.apk
+LocalAVPlayer-*.apk
 app/build/
 /keystore/
