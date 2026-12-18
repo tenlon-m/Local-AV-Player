@@ -17,6 +17,7 @@ import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.media.audiofx.Visualizer;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -47,7 +48,8 @@ import java.util.Random;
 /**
  * 播放器：音频（封面 + 频谱）与视频（按原始比例）共用一套控制逻辑。
  */
-public class PlayerActivity extends Activity implements SurfaceHolder.Callback, GestureLayer.Listener {
+public class PlayerActivity extends Activity implements SurfaceHolder.Callback, GestureLayer.Listener,
+        PlaybackService.Ctl {
 
     private static final String PREF_LYRIC = "show_lyric";
     public static final String EXTRA_PATHS = "paths";
@@ -164,6 +166,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private boolean dragging;
     private boolean userPaused;
     private boolean playOnResume;
+    private int lastNotiPos = -10000;
     private boolean focusLossPaused;
     private int errorStreak;
     /** 当前用的数据源方式，出问题时方便判断（媒体库 URI / 文件描述符 / 文件路径） */
@@ -204,6 +207,20 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
             return;
         }
         prepare(index);
+        askNotificationPermission();
+    }
+
+    /** Android 13+ 后台播放要显示通知，先问一次通知权限（拒绝也只影响通知条，不影响出声） */
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        try {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            if (prefs != null && prefs.getBoolean("ask_noti", false)) return;
+            if (prefs != null) prefs.edit().putBoolean("ask_noti", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1004);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void initViews() {
@@ -402,6 +419,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     protected void onResume() {
         super.onResume();
         hideSystemUi();
+        // 回到前台：把保活服务收掉，通知栏不留多余图标
+        if (PlaybackService.isRunning()) PlaybackService.stop(this);
         if (isVideo && playOnResume && prepared && !userPaused) {
             try {
                 player.start();
@@ -418,33 +437,116 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     protected void onPause() {
         super.onPause();
         saveResume();
-        if (isVideo) {
-            boolean playing = isPlaying();
-            if (playing) {
-                playOnResume = true;
-                try {
-                    player.pause();
-                } catch (Throwable ignored) {
-                }
-                updatePlayIcon();
-            }
+        // v2.4：锁屏 / 切到后台不再停播，继续出声（视频也只是没有画面）。
+        // 同时把进程升为前台服务，避免被系统当后台闲置进程清理掉。
+        if (prepared && isPlaying()) {
+            startBackground();
         }
         stopProgress();
+    }
+
+    /** 离开界面前启动保活服务，锁屏、蓝牙、车机方向盘都能继续控制 */
+    private void startBackground() {
+        try {
+            PlaybackService.bindCtl(this);
+            PlaybackService.start(this, titleText(), subtitleText());
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
     protected void onStop() {
         saveResume();
+        if (prepared && isPlaying() && !PlaybackService.isRunning()) startBackground();
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        PlaybackService.unbindCtl(this);
+        if (PlaybackService.isRunning()) PlaybackService.stop(this);
         ui.removeCallbacksAndMessages(null);
         handler.removeCallbacks(fftWatchdog);
         stopVisualizer();
         releasePlayer();
         super.onDestroy();
+    }
+
+    // ------------------------------------------------------------ 后台服务回调
+
+    @Override
+    public String title() {
+        return titleText();
+    }
+
+    @Override
+    public String subtitle() {
+        return subtitleText();
+    }
+
+    private String titleText() {
+        try {
+            if (tvSong != null) {
+                CharSequence cs = tvSong.getText();
+                if (cs != null && cs.length() > 0) return cs.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return currentPath == null ? "本地播放器" : FileUtils.fileName(currentPath);
+    }
+
+    private String subtitleText() {
+        if (isVideo) return "视频";
+        try {
+            if (tvArtist != null) {
+                CharSequence cs = tvArtist.getText();
+                if (cs != null && cs.length() > 0) return cs.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "本地音乐";
+    }
+
+    @Override
+    public boolean playing() {
+        return isPlaying();
+    }
+
+    @Override
+    public int position() {
+        return currentPosition();
+    }
+
+    @Override
+    public int duration() {
+        return duration;
+    }
+
+    @Override
+    public void onToggle() {
+        ui.post(this::togglePlay);
+    }
+
+    @Override
+    public void onNext() {
+        ui.post(this::playNext);
+    }
+
+    @Override
+    public void onPrev() {
+        ui.post(this::playPrev);
+    }
+
+    @Override
+    public void onSeek(long ms) {
+        ui.post(() -> {
+            if (player == null) return;
+            try {
+                player.seekTo((int) ms);
+            } catch (Throwable ignored) {
+            }
+            startProgress();
+        });
     }
 
     @Override
@@ -830,7 +932,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     }
 
     private void updatePlayIcon() {
-        btnPlay.setImageResource(isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+        if (btnPlay != null) {
+            btnPlay.setImageResource(isPlaying() ? R.drawable.ic_pause : R.drawable.ic_play);
+        }
+        // 后台播放中：播放/暂停状态变了要立刻同步到通知与锁屏卡片
+        if (PlaybackService.isRunning()) PlaybackService.update(this);
     }
 
     private void playNext() {
@@ -1656,6 +1762,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         if (!prepared || dragging) return;
         int pos = currentPosition();
         tvCur.setText(FileUtils.formatDuration(pos));
+        // 后台播放时顺带刷新通知栏/锁屏卡片的进度（每 5 秒一次，避免频繁刷新）
+        if (PlaybackService.isRunning() && Math.abs(pos - lastNotiPos) >= 5000) {
+            lastNotiPos = pos;
+            PlaybackService.update(this);
+        }
         if (duration > 0) {
             seekBar.setProgress((int) Math.min(1000, pos * 1000L / duration));
         }
@@ -1886,6 +1997,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         surfaceReady = false;
+        // 锁屏 / 切后台时画面载体被系统收回：把显示从播放器上摘掉，
+        // 让 MediaPlayer 继续只播声音，回来后再重新挂上。
+        if (player != null && isVideo) {
+            try {
+                player.setDisplay(null);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private void attachDisplay(SurfaceHolder holder) {

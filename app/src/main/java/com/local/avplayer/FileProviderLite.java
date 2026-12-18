@@ -19,10 +19,12 @@ public class FileProviderLite extends ContentProvider {
 
     public static final String AUTHORITY = "com.local.avplayer.file";
 
+    /** 允许分享/安装的扩展名：音视频 + 安装包（应用内更新用） */
     private static final String[] MEDIA_EXT = {
             "mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "amr", "wma", "ape", "opus",
             "mp4", "mkv", "avi", "mov", "3gp", "ts", "m2ts", "flv", "webm", "wmv", "rmvb",
-            "rm", "mpg", "mpeg", "vob", "asf", "f4v", "m4v", "ogv"
+            "rm", "mpg", "mpeg", "vob", "asf", "f4v", "m4v", "ogv",
+            "apk"
     };
 
     public static Uri uriFor(File file) {
@@ -59,6 +61,8 @@ public class FileProviderLite extends ContentProvider {
     public String getType(Uri uri) {
         String path = uri.getPath();
         if (path == null) return "application/octet-stream";
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".apk")) return "application/vnd.android.package-archive";
         return FileUtils.isVideoPath(path) ? "video/*" : "audio/*";
     }
 
