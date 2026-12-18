@@ -71,6 +71,8 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         lib = MediaLibrary.get(this);
+        Lyrics.setFallbackDir(StoragePerm.fallbackDir(this));
+        LyricFetcher.setFallbackDir(StoragePerm.fallbackDir(this));
 
         listView = (ListView) findViewById(R.id.list);
         emptyBox = (LinearLayout) findViewById(R.id.empty_box);
@@ -129,6 +131,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
             if (lib.isEmpty()) {
                 startScan();
             }
+            listView.postDelayed(this::maybeAskStorage, 1200);
         } else {
             showEmptyState(true);
             tvStatus.setText(R.string.no_permission);
@@ -425,9 +428,15 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                     Manifest.permission.READ_MEDIA_AUDIO,
                     Manifest.permission.READ_MEDIA_VIDEO
             }, REQ_PERMISSION);
-        } else {
+        } else if (Build.VERSION.SDK_INT >= 29) {
             requestPermissions(new String[]{
                     Manifest.permission.READ_EXTERNAL_STORAGE
+            }, REQ_PERMISSION);
+        } else {
+            // Android 6~9：连写入权限一起要，歌词才能直接存到歌曲文件夹
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
             }, REQ_PERMISSION);
         }
     }
@@ -650,6 +659,7 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                 "切换排序（当前：" + MediaLibrary.sortLabel(lib.sortMode()) + "）",
                 "设为系统默认播放器（方法说明）",
                 "下载缺失歌词（批量）",
+                "歌词保存位置与写入权限",
                 "关于 / 检查更新（v" + About.versionName(this) + "）"
         };
         new AlertDialog.Builder(this)
@@ -671,6 +681,9 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                             LyricDownloader.show(this, lib.items(), null);
                             break;
                         case 4:
+                            showStorageHelp();
+                            break;
+                        case 5:
                             About.show(this, null);
                             break;
                         default:
@@ -678,6 +691,49 @@ public class MainActivity extends Activity implements AdapterView.OnItemClickLis
                     }
                 })
                 .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    /**
+     * 第一次运行时问一次存储写入权限。
+     * 只问一次（记在 prefs 里），以后可在菜单「歌词保存位置与写入权限」里再开。
+     * 不授予也能用，只是下载的歌词只能存到应用自己的目录。
+     */
+    private void maybeAskStorage() {
+        try {
+            if (isFinishing() || StoragePerm.canWritePublic(this)) return;
+            SharedPreferences sp = getPreferences(MODE_PRIVATE);
+            if (sp.getBoolean("storage_hint", false)) return;
+            sp.edit().putBoolean("storage_hint", true).apply();
+            new AlertDialog.Builder(this)
+                    .setTitle("允许把歌词存到歌曲文件夹？")
+                    .setMessage("下载的歌词会保存成和歌曲同名的 .lrc 文件，放在歌曲所在文件夹里。\n\n"
+                            + StoragePerm.requestHint())
+                    .setPositiveButton("去开启", (d, w) -> StoragePerm.requestWrite(this))
+                    .setNegativeButton("暂时不用", null)
+                    .show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 说明歌词存到哪里、需要什么权限 */
+    private void showStorageHelp() {
+        boolean can = StoragePerm.canWritePublic(this);
+        StringBuilder sb = new StringBuilder();
+        sb.append("当前状态：");
+        sb.append(can ? "已允许写入存储 —— 下载的歌词会存到歌曲所在文件夹，文件名与歌曲同名（.lrc）。"
+                : "未允许写入存储 —— 下载的歌词会存到应用自己的目录，播放时照样显示，但不会出现在歌曲文件旁边。");
+        sb.append("\n\nAndroid 10 及更高版本不允许普通应用往公共目录写文件，需要额外开启「所有文件访问权限」；"
+                + "Android 9 及更低版本只要授予「存储」权限即可。");
+        sb.append("\n\n系统版本：Android ").append(android.os.Build.VERSION.RELEASE)
+                .append("（API ").append(android.os.Build.VERSION.SDK_INT).append("）");
+        new AlertDialog.Builder(this)
+                .setTitle("歌词保存位置与写入权限")
+                .setMessage(sb.toString())
+                .setPositiveButton(can ? "好" : "去开启", (d, w) -> {
+                    if (!can) StoragePerm.requestWrite(this);
+                })
+                .setNegativeButton(can ? null : "好", null)
                 .show();
     }
 

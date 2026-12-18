@@ -22,6 +22,24 @@ public final class Lyrics {
 
     private static final String TAG = "Lyrics";
 
+    /** 歌曲目录写不进时，歌词副本所在的应用目录（由 Activity 启动时注入） */
+    private static File fallbackDir;
+
+    public static void setFallbackDir(File dir) {
+        fallbackDir = dir;
+    }
+
+    /** 取某首歌曲在应用目录里的歌词副本（可能不存在） */
+    public static File fallbackFile(String audioPath) {
+        File d = fallbackDir;
+        if (d == null || audioPath == null || audioPath.isEmpty()) return null;
+        try {
+            return new File(d, FileUtils.lyricKey(audioPath));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public final long[] times;
     public final String[] lines;
     public final String source;
@@ -72,6 +90,13 @@ public final class Lyrics {
                 if (l != null && !l.isEmpty()) return l;
             }
 
+            // 歌曲目录里没有，再看应用目录里的下载副本（分区存储下歌词会存到那里）
+            File fb = fallbackFile(audioPath);
+            if (fb != null && fb.isFile() && fb.length() > 0) {
+                Lyrics l = parseLrc(readText(fb), durationMs, "下载歌词");
+                if (l != null && !l.isEmpty()) return l;
+            }
+
             Lyrics embedded = parseId3Lyrics(audioPath);
             if (embedded != null && !embedded.isEmpty()) return embedded;
         } catch (Throwable t) {
@@ -103,7 +128,19 @@ public final class Lyrics {
             if (!nl.endsWith(".lrc") && !nl.endsWith(".txt")) continue;
             if (f.length() <= 0 || f.length() > 512 * 1024) continue;
             String stem = FileUtils.stripExt(nl);
-            if (stem.contains(lowerBase) || lowerBase.contains(stem)) {
+            // 排除 "1.lrc" 这种过短的名字，否则一个短 lrc 会被误认成整个目录里所有歌的歌词
+            if (stem.length() < 2 || lowerBase.length() < 2) continue;
+            boolean hit;
+            if (stem.contains(lowerBase)) {
+                // 歌词文件名比歌名长，如 "01-晴天.lrc"、"晴天 - 周杰伦.lrc"
+                hit = true;
+            } else if (lowerBase.contains(stem)) {
+                // 歌词文件名只是歌名的一部分，长度必须接近，避免 "晴天.lrc" 命中 "晴天娃娃的夏天"
+                hit = stem.length() * 100 >= lowerBase.length() * 60;
+            } else {
+                hit = false;
+            }
+            if (hit) {
                 if (f.length() < bestLen) {
                     best = f;
                     bestLen = f.length();

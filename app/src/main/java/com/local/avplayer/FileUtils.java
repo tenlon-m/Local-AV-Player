@@ -70,6 +70,21 @@ public final class FileUtils {
         return path.substring(0, i);
     }
 
+    /**
+     * 歌词备用副本的文件名（不带目录）。
+     * 歌曲目录写不进去时（Android 10+ 分区存储），歌词会以这个名字
+     * 存到应用自己的目录里，保证不同文件夹下的同名歌曲不会互相覆盖。
+     */
+    public static String lyricKey(String audioPath) {
+        if (audioPath == null) return "";
+        String p = audioPath.replace('\\', '/');
+        String base = stripExt(fileName(p));
+        // 清掉文件名里可能出现的非法字符
+        base = base.replaceAll("[:\\\\/*?\"<>|\\r\\n\\t]", "_");
+        String h = Integer.toHexString(p.hashCode());
+        return base + "-" + h + ".lrc";
+    }
+
     /** 目录显示名（存储根目录用中文标识，便于车机/电视上识别） */
     public static String folderLabel(String folder) {
         if (folder == null || folder.isEmpty()) return "未知目录";

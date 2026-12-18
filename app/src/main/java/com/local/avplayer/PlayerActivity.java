@@ -194,6 +194,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         lib = MediaLibrary.get(this);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        Lyrics.setFallbackDir(StoragePerm.fallbackDir(this));
+        LyricFetcher.setFallbackDir(StoragePerm.fallbackDir(this));
 
         initViews();
         loadState();

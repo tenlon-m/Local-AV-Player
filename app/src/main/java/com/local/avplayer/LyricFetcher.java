@@ -39,15 +39,51 @@ public final class LyricFetcher {
     public static final int OK = 0;
     public static final int NONE = 1;
     public static final int FAIL = 2;
+    /** 已下载成功，但因为写不进歌曲目录，保存在应用自己的目录（播放时同样会显示） */
+    public static final int OK_PRIVATE = 3;
 
     /** 单首曲目最多花的时间，超时就不再换源，直接跳过 */
     private static final long PER_SONG_BUDGET_MS = 22000L;
+
+    /** 写不进歌曲目录时的备用目录（Activity 启动时注入） */
+    private static File fallbackDir;
+
+    public static void setFallbackDir(File dir) {
+        fallbackDir = dir;
+    }
+
+    /** 本轮失败/跳过原因明细（供界面展示，帮助定位“为什么一首都没下到”） */
+    private static final List<String> NOTES = new ArrayList<>();
+
+    public static List<String> notes() {
+        synchronized (NOTES) {
+            return new ArrayList<>(NOTES);
+        }
+    }
+
+    private static void note(String s) {
+        if (s == null) return;
+        synchronized (NOTES) {
+            if (NOTES.size() < 40) NOTES.add(s);
+        }
+    }
 
     /** 当前线程内：stat[0]=成功的 HTTP 请求数，stat[1]=失败的 HTTP 请求数 */
     private static final ThreadLocal<int[]> STAT = new ThreadLocal<int[]>() {
         @Override
         protected int[] initialValue() {
             return new int[2];
+        }
+    };
+
+    /** 当前线程内：最后一次网络异常的文字描述，用于把“连不上”讲清楚 */
+    private static final ThreadLocal<String> LAST_ERR = new ThreadLocal<>();
+
+    /** 当前线程内：三个源一共返回了多少条搜索候选，用来区分“没匹配上”和“接口没给数据” */
+    private static final ThreadLocal<int[]> HITS = new ThreadLocal<int[]>() {
+        @Override
+        protected int[] initialValue() {
+            return new int[1];
         }
     };
 
@@ -61,20 +97,21 @@ public final class LyricFetcher {
         /** 每首开始下载时回调（done 为已完成数） */
         void onProgress(int done, int total, String name);
 
-        /** 全部结束 */
-        void onDone(boolean cancelled, int ok, int none, int fail);
+        /** 全部结束：counts = {保存到歌曲目录, 保存到应用目录, 未找到, 失败} */
+        void onDone(boolean cancelled, int[] counts);
     }
 
     // ------------------------------------------------------------------ 对外入口
 
-    /** 已有歌词（同名 lrc/txt、目录内同名、内嵌 USLT）就不算缺 */
+    /** 已有歌词（同名 lrc/txt、目录内同名、应用目录副本、内嵌 USLT）就不算缺 */
     public static boolean hasLyric(File audio, long durationMs) {
         if (audio == null || !audio.isFile()) return true;
         try {
             Lyrics l = Lyrics.load(audio.getAbsolutePath(), durationMs);
             return l != null && !l.isEmpty();
         } catch (Throwable t) {
-            return true;
+            // 读歌词出错不能当成“已有歌词”，否则整库都会被跳过
+            return false;
         }
     }
 
@@ -98,17 +135,20 @@ public final class LyricFetcher {
     public static void download(final List<MediaItem> items, final boolean[] cancel,
                                 final Listener listener) {
         new Thread(() -> {
+            synchronized (NOTES) {
+                NOTES.clear();
+            }
             List<MediaItem> miss = missing(items);
             int scanned = items == null ? 0 : items.size();
             listener.onTotal(miss.size(), scanned);
             if (miss.isEmpty()) {
-                listener.onDone(false, 0, 0, 0);
+                listener.onDone(false, new int[]{0, 0, 0, 0});
                 return;
             }
-            int ok = 0, none = 0, fail = 0;
+            int ok = 0, priv = 0, none = 0, fail = 0;
             for (int i = 0; i < miss.size(); i++) {
                 if (cancel != null && cancel[0]) {
-                    listener.onDone(true, ok, none, fail);
+                    listener.onDone(true, new int[]{ok, priv, none, fail});
                     return;
                 }
                 MediaItem it = miss.get(i);
@@ -118,9 +158,11 @@ public final class LyricFetcher {
                     r = fetch(it);
                 } catch (Throwable t) {
                     Log.w(TAG, "fetch failed: " + it.path, t);
+                    note(FileUtils.stripExt(it.name) + "：出现异常 " + t.getClass().getSimpleName());
                     r = FAIL;
                 }
                 if (r == OK) ok++;
+                else if (r == OK_PRIVATE) priv++;
                 else if (r == NONE) none++;
                 else fail++;
                 try {
@@ -128,19 +170,23 @@ public final class LyricFetcher {
                 } catch (InterruptedException ignored) {
                 }
             }
-            listener.onDone(false, ok, none, fail);
+            listener.onDone(false, new int[]{ok, priv, none, fail});
         }, "lyric-download").start();
     }
 
     /** 下载单首 */
     public static int fetch(MediaItem it) {
+        if (it == null || it.path == null) return FAIL;
         File audio = new File(it.path);
-        if (!audio.isFile()) return FAIL;
+        if (!audio.isFile()) {
+            note(FileUtils.stripExt(it.name) + "：文件不存在");
+            return FAIL;
+        }
         File dir = audio.getParentFile();
-        if (dir == null || !dir.canWrite()) return FAIL;
         final String base = baseName(audio.getName());
-        final File target = new File(dir, base + ".lrc");
-        if (target.exists() && target.length() > 0) return NONE;
+        if (base.isEmpty()) return NONE;
+        // 歌曲目录里已有同名歌词就跳过（不再重复下载）
+        if (nonEmpty(new File(dir, base + ".lrc"))) return NONE;
 
         String[] ta = splitName(base);
         // 优先用文件里内嵌的标题/歌手（ID3 标签），它比文件名可靠
@@ -153,25 +199,76 @@ public final class LyricFetcher {
         } else {
             addPair(pairs, ta[0], "");
         }
-        if (pairs.isEmpty()) return NONE;
+        if (pairs.isEmpty()) {
+            note(base + "：读不出歌名，无法搜索");
+            return NONE;
+        }
 
         long start = System.currentTimeMillis();
         int[] stat = STAT.get();
         stat[0] = 0;
         stat[1] = 0;
+        LAST_ERR.remove();
+        HITS.get()[0] = 0;
         String lrc = null;
         for (String[] pair : pairs) {
             if (System.currentTimeMillis() - start > PER_SONG_BUDGET_MS) break;
             lrc = trySources(pair[0], pair[1], it.duration, start);
             if (lrc != null) break;
         }
-        if (lrc == null) return stat[0] == 0 ? FAIL : NONE;
+        if (lrc == null) {
+            if (stat[0] == 0) {
+                String e = LAST_ERR.get();
+                note(base + "：连不上歌词网站（"
+                        + (e == null || e.length() == 0 ? "网络不通或系统时间错误" : e) + "）");
+                return FAIL;
+            }
+            if (HITS.get()[0] == 0) {
+                note(base + "：歌词网站没有返回任何搜索结果（网络被拦截或接口有变动）");
+                return FAIL;
+            }
+            note(base + "：搜索到 " + HITS.get()[0] + " 条候选，但没有歌名、歌手都对得上的");
+            return NONE;
+        }
+        return save(audio, dir, base, lrc);
+    }
+
+    /**
+     * 保存歌词：先写歌曲所在文件夹；没有写入权限（Android 10 以上分区存储）时
+     * 改存到应用自己的目录，播放时同样能读到。
+     */
+    private static int save(File audio, File songDir, String base, String lrc) {
+        if (songDir != null) {
+            try {
+                File t = new File(songDir, base + ".lrc");
+                writeText(t, lrc);
+                if (nonEmpty(t)) return OK;
+            } catch (Throwable t) {
+                Log.w(TAG, "write to song dir failed: " + songDir, t);
+            }
+        }
+        File fb = fallbackDir;
+        if (fb != null) {
+            try {
+                if (!fb.exists()) fb.mkdirs();
+                File t = new File(fb, FileUtils.lyricKey(audio.getAbsolutePath()));
+                writeText(t, lrc);
+                if (nonEmpty(t)) return OK_PRIVATE;
+            } catch (Throwable t) {
+                Log.w(TAG, "write to app dir failed", t);
+                note(base + "：写入失败 " + t.getClass().getSimpleName());
+                return FAIL;
+            }
+        }
+        note(base + "：没有写入权限，请在菜单里开启「所有文件访问权限」后重试");
+        return FAIL;
+    }
+
+    private static boolean nonEmpty(File f) {
         try {
-            writeText(target, lrc);
-            return OK;
+            return f != null && f.isFile() && f.length() > 0;
         } catch (Throwable t) {
-            Log.w(TAG, "write lrc failed", t);
-            return FAIL;
+            return false;
         }
     }
 
@@ -269,6 +366,7 @@ public final class LyricFetcher {
             c.id = it.optString("mid", "");
             if (c.title.length() > 0 && c.id.length() > 0) out.add(c);
         }
+        HITS.get()[0] += out.size();
         return out;
     }
 
@@ -326,6 +424,7 @@ public final class LyricFetcher {
             c.artist = sb.toString();
             if (c.title.length() > 0 && !"0".equals(c.id)) out.add(c);
         }
+        HITS.get()[0] += out.size();
         return out;
     }
 
@@ -344,6 +443,7 @@ public final class LyricFetcher {
         String body = http(url, "https://lrclib.net/");
         if (!body.trim().startsWith("[")) return null;
         JSONArray arr = new JSONArray(body);
+        HITS.get()[0] += arr.length();
         Cand best = null;
         String bestLrc = null;
         int bestScore = 0;
@@ -601,6 +701,8 @@ public final class LyricFetcher {
             return new String(bo.toByteArray(), "UTF-8");
         } catch (IOException e) {
             STAT.get()[1]++;
+            String m = e.getMessage();
+            LAST_ERR.set(e.getClass().getSimpleName() + (m == null || m.length() == 0 ? "" : ": " + m));
             throw e;
         } finally {
             if (conn != null) conn.disconnect();
