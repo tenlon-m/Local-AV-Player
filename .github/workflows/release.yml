@@ -1,0 +1,41 @@
+name: release
+
+# 打 v* tag 时自动建 Release，并把 dist/ 里对应版本的 APK 挂成附件。
+# 附件名用 LocalAVPlayer-<tag>.apk，应用内「检查更新」会挑选 .apk 附件下载。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pick apk for this tag
+        id: apk
+        run: |
+          FILE="dist/LocalAVPlayer-${{ github.ref_name }}.apk"
+          if [ ! -f "$FILE" ]; then
+            echo "missing $FILE" >&2
+            exit 1
+          fi
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          ls -l "$FILE"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: ${{ steps.apk.outputs.file }}
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body_path: dist/RELEASE_NOTES.md
