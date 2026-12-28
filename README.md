@@ -139,8 +139,14 @@ gradle assembleRelease
 apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-- 发版三步：`versionCode` +1、`versionName` 改新版本 → `gradle assembleRelease` →
-  把 `app-release.apk` 上传到 GitHub Releases 并打 `vX.Y` tag（应用内"检查更新"按 versionName 比较）。
+- 发版流程（已自动化，见 `.github/workflows/release.yml`）：
+  1. 改 `versionCode` +1、`versionName` 改新版本；
+  2. `gradle assembleRelease`，用 `apksigner` 复核指纹；
+  3. 签名包放到 `dist/LocalAVPlayer-v<版本>.apk`，发布说明写 `dist/RELEASE_NOTES.md`，提交并推送；
+  4. `git tag v<版本>` 后 `git push origin v<版本>` —— Actions 自动建 Release 并把该 APK 挂成附件。
+
+  应用内"检查更新"读 `/releases/latest` 的 tag 与 versionName 比较，再挑 `.apk` 附件下载，
+  所以 **tag、附件名、versionName 三者必须对齐**。
 
 ## 说明
 
