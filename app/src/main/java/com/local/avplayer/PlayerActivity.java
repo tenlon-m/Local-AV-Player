@@ -1924,6 +1924,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private final Runnable hideControlsRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!isVideo) {
+                setControlsVisible(true);
+                return;
+            }
             // 焦点停在按钮上时不自动隐藏，否则遥控器正操作着控制栏就消失了
             if (focusInControls()) {
                 ui.postDelayed(this, 4000);
@@ -1935,6 +1939,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
 
     private void scheduleHide() {
         ui.removeCallbacks(hideControlsRunnable);
+        // 音频没有画面要露出来，播控栏常显，方便遥控器/触摸直接操作
+        if (!isVideo) {
+            if (!controlsVisible) setControlsVisible(true);
+            return;
+        }
         if (prepared) {
             ui.postDelayed(hideControlsRunnable, DeviceProfile.hideDelay(this));
         }
@@ -2145,6 +2154,34 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     }
 
     // ------------------------------------------------------------ 按键
+
+    /**
+     * 遥控器 OK 键兜底（2.4.2）。
+     * 有些电视/盒子把 OK 直接派给当前焦点的控件，控件不认就整个丢了 —— 表现就是"按 OK 没反应"。
+     * 这里在分发阶段先接住：只要焦点不在控制栏按钮上（画面里、进度条上、或者干脆没有焦点），
+     * OK / 播放暂停键一律当"播放/暂停"，并保证控制栏同时可见。
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int k = event.getKeyCode();
+        boolean isOk = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
+                || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_BUTTON_A
+                || k == KeyEvent.KEYCODE_SPACE || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || k == KeyEvent.KEYCODE_HEADSETHOOK;
+        if (isOk) {
+            View cur = getCurrentFocus();
+            boolean onButton = focusInControls() && cur != null && cur != seekBar && cur != gesture;
+            if (!onButton) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    if (!controlsVisible) showControls();
+                    togglePlay();
+                    showControls();
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
