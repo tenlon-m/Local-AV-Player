@@ -109,6 +109,25 @@ gradle assembleRelease
 
 签名使用 `keystore/` 下的证书（自用，密码见构建配置）。
 
+### 签名一致性（能否原地升级的唯一前提）
+
+线上已装版本靠**签名一致**才能"下载新包直接覆盖升级、不用卸载"，所以：
+
+- 正式签名密钥固定一把：证书 `CN=TvLivePlayer`，
+  SHA-256 `68D272AE236941A0DCC1417F00DA1C6B7A090B5AE2585DAD6BCDEAAA24D97028`；
+- 仓库按约定不含私钥（`.gitignore` 忽略 `/keystore/`）；换机器后必须把 `avplayer.keystore`
+  放回 `keystore/avplayer.keystore`（alias `tvplayer`，store/key 密码 `tvplayer`）；
+- `app/build.gradle` 已加硬拦截：**缺这把密钥时 `assembleRelease` 直接构建失败**，
+  不会静默产出一个"要用户先卸载"的不同签名包（`assembleDebug` 不受影响，方便改代码调试）；
+- 发布前必校验，结果应等于上面的指纹：
+
+```bash
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+- 发版三步：`versionCode` +1、`versionName` 改新版本 → `gradle assembleRelease` →
+  把 `app-release.apk` 上传到 GitHub Releases 并打 `vX.Y` tag（应用内"检查更新"按 versionName 比较）。
+
 ## 说明
 
 - 不联网、不上传任何数据；`INTERNET` 权限仅用于"检查更新"。

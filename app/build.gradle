@@ -64,3 +64,22 @@ android {
 dependencies {
     // 纯 framework 实现，不引入任何第三方库，保证 APK 体积与启动速度
 }
+
+// —— 发布一致性守卫 ——
+// 线上版本（v1.0 起）全部用同一把正式密钥签名，设备端靠签名一致才能"下载后直接覆盖升级"。
+// 仓库按约定不含密钥，所以这里做硬拦截：缺密钥时不允许产出 release 包，
+// 避免误发一个签名不同的包、逼用户先卸载再安装。
+def releaseKeystore = file('../keystore/avplayer.keystore')
+if (!releaseKeystore.exists()) {
+    gradle.taskGraph.whenReady { graph ->
+        def publishing = graph.allTasks.find {
+            it.name in ['assembleRelease', 'bundleRelease', 'packageRelease', 'assembleReleaseUnitTest']
+        }
+        if (publishing != null) {
+            throw new GradleException(
+                "缺少正式签名密钥 keystore/avplayer.keystore，无法产出可覆盖升级的 release 包。\n" +
+                "请把正式密钥放回 projects/keystore/avplayer.keystore（alias=tvplayer，密码=tvplayer）后重试；\n" +
+                "只做调试可用 assembleDebug（同样用该密钥签名，签名一致才能原地安装）。")
+        }
+    }
+}
