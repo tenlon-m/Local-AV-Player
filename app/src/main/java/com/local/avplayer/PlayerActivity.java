@@ -91,6 +91,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private static final int ACT_SYSTEM_PLAYER = 9;
     private static final int ACT_ABOUT = 10;
     private static final int ACT_LYRIC_DOWNLOAD = 11;
+    private static final int ACT_VOL_UP = 12;
+    private static final int ACT_VOL_DOWN = 13;
 
     private static final float[] SPEEDS = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
     private static final String[] SPEED_LABELS = {"0.75x", "1.0x", "1.25x", "1.5x", "1.75x", "2.0x"};
@@ -329,6 +331,125 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         });
 
         videoBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> layoutVideo());
+
+        // 进度条刻度必须是 1000（所有 setProgress 都按 pos*1000/duration 算），
+        // SeekBar 默认 max=100，几小时的音频播到 1/10 就顶到头了。
+        seekBar.setMax(1000);
+        initRemoteFocus();
+    }
+
+    /**
+     * 遥控器焦点体系（电视 / 车机 / 盒子）：
+     * 焦点在画面上：左右=快退/快进，确认=播放暂停；上=进顶栏，下=进播控按钮行。
+     * 焦点在按钮上：方向键在按钮间移动，确认键触发按钮，返回键先退回画面。
+     * 音量交给遥控器音量键（系统级），菜单里另有「音量 + / −」兜底。
+     */
+    private void initRemoteFocus() {
+        // 手势层当「舞台」焦点：默认焦点在这里，方向键用于快进快退
+        gesture.setFocusable(true);
+        gesture.setFocusableInTouchMode(true);
+
+        int[] topIds = {R.id.btn_fav, R.id.btn_ratio, R.id.btn_lyric,
+                R.id.btn_orient, R.id.btn_queue, R.id.btn_more};
+        int[] rowIds = {R.id.btn_prev, R.id.btn_rew, R.id.btn_play, R.id.btn_fwd,
+                R.id.btn_next, R.id.btn_loop, R.id.btn_speed};
+
+        // 焦点链：顶栏 ↓ 落进度条；按钮行 ↑ 回进度条；返回键 ↓ 落进度条、→ 进顶栏
+        for (int id : topIds) {
+            View v = findViewById(id);
+            if (v != null) v.setNextFocusDownId(R.id.seek);
+        }
+        for (int id : rowIds) {
+            View v = findViewById(id);
+            if (v != null) v.setNextFocusUpId(R.id.seek);
+        }
+        btnBack.setNextFocusDownId(R.id.seek);
+        btnBack.setNextFocusRightId(R.id.btn_fav);
+        seekBar.setNextFocusUpId(R.id.btn_more);
+        seekBar.setNextFocusDownId(R.id.btn_play);
+
+        // SeekBar 自己按左右只会挪刻度、不落地，这里直接接管成 ±10 秒
+        seekBar.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    seekBy(-10000);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    seekBy(10000);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    togglePlay();
+                    showControls();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+
+        // 焦点一动就续命控制栏；离开按钮区回到画面后恢复自动隐藏
+        View.OnFocusChangeListener keep = (v, hasFocus) -> {
+            if (hasFocus) {
+                showControls();
+            } else if (!focusInControls()) {
+                scheduleHide();
+            }
+        };
+        for (int id : topIds) {
+            View v = findViewById(id);
+            if (v != null) v.setOnFocusChangeListener(keep);
+        }
+        for (int id : rowIds) {
+            View v = findViewById(id);
+            if (v != null) v.setOnFocusChangeListener(keep);
+        }
+        seekBar.setOnFocusChangeListener(keep);
+        btnBack.setOnFocusChangeListener(keep);
+
+        gesture.requestFocus();
+    }
+
+    /** 焦点是否落在「画面舞台」上（此时左右键=快退快进） */
+    private boolean isStageFocused() {
+        View f = getCurrentFocus();
+        return f == null || f == gesture || f == rootView;
+    }
+
+    /** 焦点是否在顶栏 / 播控栏 / 返回键里 */
+    private boolean focusInControls() {
+        View f = getCurrentFocus();
+        if (f == null) return false;
+        View p = f;
+        while (p != null) {
+            if (p == controls || p == topBar || p == btnBack) return true;
+            android.view.ViewParent vp = p.getParent();
+            p = (vp instanceof View) ? (View) vp : null;
+        }
+        return false;
+    }
+
+    /** 焦点交还画面 */
+    private void focusStage() {
+        if (gesture != null) gesture.requestFocus();
+    }
+
+    /** 焦点移到顶栏（优先「列表」，否则第一个可见按钮） */
+    private void focusTopBar() {
+        if (btnQueue != null && btnQueue.getVisibility() == View.VISIBLE) {
+            btnQueue.requestFocus();
+            return;
+        }
+        if (!(topBar instanceof android.view.ViewGroup)) return;
+        android.view.ViewGroup tg = (android.view.ViewGroup) topBar;
+        for (int i = 0; i < tg.getChildCount(); i++) {
+            View c = tg.getChildAt(i);
+            if (c.getVisibility() == View.VISIBLE && c.isFocusable()) {
+                c.requestFocus();
+                return;
+            }
+        }
     }
 
     private void loadState() {
@@ -1803,6 +1924,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
     private final Runnable hideControlsRunnable = new Runnable() {
         @Override
         public void run() {
+            // 焦点停在按钮上时不自动隐藏，否则遥控器正操作着控制栏就消失了
+            if (focusInControls()) {
+                ui.postDelayed(this, 4000);
+                return;
+            }
             setControlsVisible(false);
         }
     };
@@ -1842,6 +1968,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         btnBack.animate().alpha(visible ? 1f : 0f).setDuration(180).start();
         if (topBar != null) topBar.animate().alpha(visible ? 1f : 0f).setDuration(180).start();
         if (!visible) {
+            // 隐藏前把焦点交还画面，避免焦点停在不可见控件上
+            if (!isStageFocused()) focusStage();
             ui.postDelayed(() -> {
                 if (!controlsVisible) {
                     controls.setVisibility(View.INVISIBLE);
@@ -2020,6 +2148,18 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        final boolean stage = isStageFocused();
+        final View cur = getCurrentFocus();
+
+        // 控制栏隐藏时，方向键/确认键先把它唤出来（遥控器上更符合直觉）
+        if (!controlsVisible && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                || keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER)) {
+            showControls();
+        }
+
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
@@ -2028,23 +2168,48 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
             case KeyEvent.KEYCODE_SPACE:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_HEADSETHOOK:
-                togglePlay();
-                showControls();
-                return true;
+                // 焦点在画面/进度条：确认=播放暂停；焦点在按钮：交给按钮自己响应
+                if (stage || cur == seekBar) {
+                    togglePlay();
+                    showControls();
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_DPAD_LEFT:
+                // 画面或进度条上：快退 10 秒；焦点在按钮上：左右移动焦点（不拦）
+                if (stage || cur == seekBar) {
+                    seekBy(-10000);
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (stage || cur == seekBar) {
+                    seekBy(10000);
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_MEDIA_REWIND:
                 seekBy(-10000);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 seekBy(10000);
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
-                volumeStep(1);
-                return true;
+                // 画面上按上：焦点交给顶栏（音量用遥控器音量键，菜单里也有兜底）
+                if (stage) {
+                    showControls();
+                    focusTopBar();
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                volumeStep(-1);
-                return true;
+                // 画面上按下：焦点交给播控按钮行
+                if (stage) {
+                    showControls();
+                    if (btnPlay != null) btnPlay.requestFocus();
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
             case KeyEvent.KEYCODE_MEDIA_NEXT:
                 playNext();
                 return true;
@@ -2062,6 +2227,12 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
                 showQueueDialog();
                 return true;
             case KeyEvent.KEYCODE_BACK:
+                // 焦点还在按钮上时，先退回画面；再按一次才退出
+                if (!stage && controlsVisible) {
+                    focusStage();
+                    showControls();
+                    return true;
+                }
                 goBack();
                 return true;
             case KeyEvent.KEYCODE_CHANNEL_UP:
@@ -2112,6 +2283,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
         actions.add(ACT_SPEED);
         labels.add(getString(R.string.menu_loop) + "（" + loopLabel() + "）");
         actions.add(ACT_LOOP);
+        labels.add("音量 +");
+        actions.add(ACT_VOL_UP);
+        labels.add("音量 −");
+        actions.add(ACT_VOL_DOWN);
         if (isVideo) {
             labels.add(getString(R.string.menu_ratio) + "（" + ratioLabel() + "）");
             actions.add(ACT_RATIO);
@@ -2178,6 +2353,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback, 
                 break;
             case ACT_LYRIC_DOWNLOAD:
                 downloadMissingLyrics();
+                break;
+            case ACT_VOL_UP:
+                volumeStep(1);
+                showControls();
+                break;
+            case ACT_VOL_DOWN:
+                volumeStep(-1);
+                showControls();
                 break;
             default:
                 break;

@@ -148,7 +148,7 @@
         android:background="@drawable/bg_ctrl_btn"
         android:clickable="true"
         android:contentDescription="@string/cancel"
-        android:focusable="false"
+        android:focusable="true"
         android:padding="12dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_back" />
@@ -239,7 +239,8 @@
                 android:layout_width="0dp"
                 android:layout_height="@dimen/seek_height"
                 android:layout_weight="1"
-                android:focusable="false"
+                android:focusable="true"
+                android:max="1000"
                 android:maxHeight="4dp"
                 android:minHeight="4dp"
                 android:progressDrawable="@drawable/seek_progress"

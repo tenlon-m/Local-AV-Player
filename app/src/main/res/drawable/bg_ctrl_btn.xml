@@ -12,6 +12,9 @@
         <shape android:shape="rectangle">
             <solid android:color="#3A5075" />
             <corners android:radius="12dp" />
+            <stroke
+                android:width="2dp"
+                android:color="#FFD166" />
         </shape>
     </item>
 
